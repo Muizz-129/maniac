@@ -1,6 +1,7 @@
 using Maniac;
 using Maniac.Core;
 using Maniac.Core.Mania;
+using Maniac.Core.Osu;
 using Maniac.Core.Settings;
 using Maniac.Core.Status;
 using osu.Framework.Graphics;
@@ -41,6 +42,12 @@ public partial class ManiacShell : CompositeDrawable
     readonly PanelButton[] nav;
     readonly ToggleRow autoRow;
     readonly ToggleRow osuRow;
+    readonly ToggleRow osuHumanizeCursorRow;
+    readonly DisclosureRow osuAdvancedRow;
+    readonly SliderRow osuSkill;
+    readonly Container osuAdvanced;
+    readonly FillFlowContainer osuAdvancedColumn;
+    readonly OsuHumanSliderBinding[] osuHumanSliders;
     readonly ToggleRow maniaRow;
     readonly DisclosureRow maniaAdvancedRow;
     readonly SliderRow maniaSkill;
@@ -53,7 +60,9 @@ public partial class ManiacShell : CompositeDrawable
     string lastPlayText = "";
     string? lastDiagText;
     bool lastAdvanced;
+    bool lastOsuAdvanced;
     double? skillPreview;
+    double? osuSkillPreview;
     int currentPage;
 
     public ManiacShell(SettingsStore store, Func<AutoplayStatus> statusOf, Func<string> diagnosticOf)
@@ -98,6 +107,44 @@ public partial class ManiacShell : CompositeDrawable
         expiryHint = MakeExpiryHint();
         expiryDiagHint = MakeExpiryHint();
         osuRow = new ToggleRow("osu!standard driver", store.Current.Osu.Enabled, v => store.Update(s => s.Osu.Enabled = v), "When off, osu!standard charts are not autoplayed.");
+        osuHumanizeCursorRow = new ToggleRow("Humanize cursor", store.Current.Osu.HumanizeCursor, v => store.Update(s => s.Osu.HumanizeCursor = v), "Curves cursor movement with Bezier arcs, overshoot, and organic spinner/slider motion.");
+        osuSkill = new SliderRow(
+            "Skill",
+            OsuHumanLimits.SkillMin,
+            OsuHumanLimits.SkillMax,
+            1,
+            store.Current.Osu.Skill,
+            v =>
+            {
+                osuSkillPreview = null;
+                store.Update(s => s.Osu.Skill = v);
+            },
+            v => $"{v:0}",
+            "Overall performance level for osu!standard aim and tapping. Advanced Auto values follow this until you customize them.",
+            onPreview: v =>
+            {
+                osuSkillPreview = v;
+                RefreshOsuHumanSliders();
+            },
+            onRelease: () => osuSkillPreview = null);
+        osuAdvancedRow = new DisclosureRow("Advanced", store.Current.Osu.ShowAdvanced, ToggleOsuAdvanced);
+
+        var osuResolved = OsuHumanParams.From(store.Current.Osu);
+        var osuColumn = HumanSliderLayout.BuildColumn(store, osuResolved, store.Current.Osu.Human, out osuHumanSliders);
+        osuAdvancedColumn = UiLayout.Column(osuColumn);
+        osuAdvanced = new Container
+        {
+            RelativeSizeAxes = Axes.X,
+            Masking = true,
+            Child = new CleanScrollContainer
+            {
+                RelativeSizeAxes = Axes.Both,
+                ScrollbarVisible = false,
+                ScrollbarOverlapsContent = true,
+                Child = osuAdvancedColumn,
+            },
+        };
+
         maniaRow = new ToggleRow("mania driver", store.Current.Mania.Enabled, v => store.Update(s => s.Mania.Enabled = v), "When off, mania charts are not autoplayed.");
         maniaSkill = new SliderRow(
             "Skill",
@@ -123,16 +170,15 @@ public partial class ManiacShell : CompositeDrawable
         var resolved = ManiaHumanParams.From(store.Current.Mania);
         var humanColumn = HumanSliderLayout.BuildColumn(store, resolved, store.Current.Mania.Human, out humanSliders);
         advancedColumn = UiLayout.Column(humanColumn);
-        advancedColumn.Padding = new MarginPadding { Right = 8 };
         maniaAdvanced = new Container
         {
             RelativeSizeAxes = Axes.X,
             Masking = true,
-            Child = new BasicScrollContainer
+            Child = new CleanScrollContainer
             {
                 RelativeSizeAxes = Axes.Both,
-                ScrollbarVisible = true,
-                ScrollbarOverlapsContent = false,
+                ScrollbarVisible = false,
+                ScrollbarOverlapsContent = true,
                 Child = advancedColumn,
             },
         };
@@ -160,7 +206,9 @@ public partial class ManiacShell : CompositeDrawable
             UiLayout.Column(
                 UiLayout.Heading("osu!standard"),
                 osuRow,
-                UiLayout.Hint("osu!std humanization is not supported yet.")),
+                osuHumanizeCursorRow,
+                osuSkill,
+                AdvancedInset(osuAdvancedRow, osuAdvanced)),
             UiLayout.Column(
                 UiLayout.Heading("mania"),
                 maniaRow,
@@ -235,9 +283,22 @@ public partial class ManiacShell : CompositeDrawable
 
         ApplyVisible(store.Current.General.OverlayVisible);
         ApplyExpanded(store.Current.General.PanelExpanded);
+        lastOsuAdvanced = store.Current.Osu.ShowAdvanced;
+        ApplyOsuAdvanced(lastOsuAdvanced);
         lastAdvanced = store.Current.Mania.ShowAdvanced;
         ApplyAdvanced(lastAdvanced);
         ShowPage(GeneralPage);
+    }
+
+    sealed partial class CleanScrollContainer : BasicScrollContainer
+    {
+        protected override ScrollbarContainer CreateScrollbar(Direction direction)
+        {
+            var bar = base.CreateScrollbar(direction);
+            bar.Alpha = 0;
+            bar.Scale = Vector2.Zero;
+            return bar;
+        }
     }
 
     static Drawable AdvancedInset(Drawable header, Drawable content) => new Container
@@ -380,6 +441,34 @@ public partial class ManiacShell : CompositeDrawable
         panelToggle.Icon.Rotation = expanded ? 0 : 180;
     }
 
+    void ToggleOsuAdvanced(bool show)
+    {
+        settings.Update(s => s.Osu.ShowAdvanced = show);
+        lastOsuAdvanced = show;
+        ApplyOsuAdvanced(show);
+    }
+
+    void ApplyOsuAdvanced(bool show)
+    {
+        if (show)
+            osuAdvanced.Show();
+        else
+            osuAdvanced.Hide();
+        FitOsuAdvanced();
+    }
+
+    void FitOsuAdvanced()
+    {
+        if (!lastOsuAdvanced)
+        {
+            osuAdvanced.Height = 0;
+            return;
+        }
+
+        float needed = Math.Max(osuAdvancedColumn.Height, osuAdvancedColumn.DrawHeight);
+        osuAdvanced.Height = Math.Clamp(needed, 1, AdvancedMaxHeight);
+    }
+
     void ToggleAdvanced(bool show)
     {
         settings.Update(s => s.Mania.ShowAdvanced = show);
@@ -428,6 +517,7 @@ public partial class ManiacShell : CompositeDrawable
     protected override void Update()
     {
         base.Update();
+        FitOsuAdvanced();
         FitAdvanced();
         if (Time.Current - lastStatusAt < StatusIntervalMs)
             return;
@@ -441,6 +531,15 @@ public partial class ManiacShell : CompositeDrawable
         if (expiryDiagHint != null)
             expiryDiagHint.Text = expiryHint?.Text ?? BuildExpiry.Current.Describe(DateTimeOffset.UtcNow);
         osuRow.SetValue(settings.Current.Osu.Enabled);
+        osuHumanizeCursorRow.SetValue(settings.Current.Osu.HumanizeCursor);
+        osuSkill.SetValue(settings.Current.Osu.Skill);
+        osuAdvancedRow.SetOpen(settings.Current.Osu.ShowAdvanced);
+        if (settings.Current.Osu.ShowAdvanced != lastOsuAdvanced)
+        {
+            lastOsuAdvanced = settings.Current.Osu.ShowAdvanced;
+            ApplyOsuAdvanced(lastOsuAdvanced);
+        }
+
         maniaRow.SetValue(settings.Current.Mania.Enabled);
         maniaSkill.SetValue(settings.Current.Mania.Skill);
         maniaAdvancedRow.SetOpen(settings.Current.Mania.ShowAdvanced);
@@ -450,6 +549,7 @@ public partial class ManiacShell : CompositeDrawable
             ApplyAdvanced(lastAdvanced);
         }
 
+        RefreshOsuHumanSliders();
         RefreshHumanSliders();
 
         string play = expired ? "expired" : FormatPlay(snap);
@@ -477,6 +577,17 @@ public partial class ManiacShell : CompositeDrawable
         }
 
         probeLine.Text = ProbeHint();
+    }
+
+    void RefreshOsuHumanSliders()
+    {
+        var osu = settings.Current.Osu;
+        var resolved = osuSkillPreview is double skill
+            ? OsuHumanProfile.Resolve(new OsuSettings { Skill = skill, Human = osu.Human })
+            : OsuHumanParams.From(osu);
+        var h = osu.Human;
+        for (int i = 0; i < osuHumanSliders.Length; i++)
+            osuHumanSliders[i].Refresh(resolved, h);
     }
 
     void RefreshHumanSliders()
