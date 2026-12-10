@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Maniac.Core.Mania;
+using Maniac.Core.Osu;
 
 namespace Maniac.Core.Settings;
 
@@ -180,6 +181,7 @@ public sealed class SettingsStore
     {
         settings.General ??= new GeneralSettings();
         settings.Osu ??= new OsuSettings();
+        settings.Osu.Human ??= new OsuHumanOverrides();
         settings.Mania ??= new ManiaSettings();
         settings.Mania.Human ??= new ManiaHumanOverrides();
         if (string.IsNullOrWhiteSpace(settings.PanelHotkey))
@@ -191,6 +193,7 @@ public sealed class SettingsStore
         if (version < 1)
             version = 1;
 
+        settings.Osu.Skill = Clamp(settings.Osu.Skill, OsuHumanLimits.SkillMin, OsuHumanLimits.SkillMax, OsuHumanLimits.SkillDefault);
         settings.Mania.Skill = Clamp(settings.Mania.Skill, ManiaHumanLimits.SkillMin, ManiaHumanLimits.SkillMax, ManiaHumanLimits.SkillDefault);
         if (version < 3)
         {
@@ -211,6 +214,7 @@ public sealed class SettingsStore
         if (version < 2 || hasV1)
             MigrateManiaV1(settings);
 
+        ClampOsuOverrides(settings.Osu.Human);
         ClampOverrides(settings.Mania.Human);
         settings.Mania.Pressure = null;
         settings.Mania.ChordRoll = null;
@@ -261,6 +265,26 @@ public sealed class SettingsStore
             if (earlyLate != 0)
                 human.GlobalTimingOffsetMs ??= earlyLate;
         }
+    }
+
+    static void ClampOsuOverrides(OsuHumanOverrides human)
+    {
+        human.TimingSigmaMs = ClampOptional(human.TimingSigmaMs, OsuHumanLimits.TimingSigmaMin, OsuHumanLimits.TimingSigmaMax);
+        human.ButtonSigmaMs = ClampOptional(human.ButtonSigmaMs, OsuHumanLimits.ButtonSigmaMin, OsuHumanLimits.ButtonSigmaMax);
+        human.TimingCorrelation = ClampOptional(human.TimingCorrelation, OsuHumanLimits.CorrelationMin, OsuHumanLimits.CorrelationMax);
+        human.GlobalTimingOffsetMs = ClampOptional(human.GlobalTimingOffsetMs, OsuHumanLimits.EarlyLateMin, OsuHumanLimits.EarlyLateMax);
+        human.AimSigmaPx = ClampOptional(human.AimSigmaPx, OsuHumanLimits.AimSigmaMin, OsuHumanLimits.AimSigmaMax);
+        human.CursorArc = ClampOptional(human.CursorArc, OsuHumanLimits.CursorArcMin, OsuHumanLimits.CursorArcMax);
+        human.OvershootPx = ClampOptional(human.OvershootPx, OsuHumanLimits.OvershootMin, OsuHumanLimits.OvershootMax);
+        human.SpinnerRpm = ClampOptional(human.SpinnerRpm, OsuHumanLimits.SpinnerRpmMin, OsuHumanLimits.SpinnerRpmMax);
+        human.DensitySensitivity = ClampOptional(human.DensitySensitivity, OsuHumanLimits.DensitySensitivityMin, OsuHumanLimits.DensitySensitivityMax);
+        human.DensityThresholdNps = ClampOptional(human.DensityThresholdNps, OsuHumanLimits.DensityThresholdMin, OsuHumanLimits.DensityThresholdMax);
+        human.DensityWindowMs = ClampOptional(human.DensityWindowMs, OsuHumanLimits.DensityWindowMin, OsuHumanLimits.DensityWindowMax);
+        human.MissChanceAt8Nps = ClampOptional(human.MissChanceAt8Nps, OsuHumanLimits.MissChanceMin, OsuHumanLimits.MissChanceMax);
+        human.MissBurstDurationMs = ClampOptional(human.MissBurstDurationMs, OsuHumanLimits.MissBurstDurationMin, OsuHumanLimits.MissBurstDurationMax);
+        human.MissBurstMultiplier = ClampOptional(human.MissBurstMultiplier, OsuHumanLimits.MissBurstMultiplierMin, OsuHumanLimits.MissBurstMultiplierMax);
+        human.TapDurationMs = ClampOptional(human.TapDurationMs, OsuHumanLimits.TapDurationMin, OsuHumanLimits.TapDurationMax);
+        human.HoldReleaseOffsetMs = ClampOptional(human.HoldReleaseOffsetMs, OsuHumanLimits.HoldReleaseMin, OsuHumanLimits.HoldReleaseMax);
     }
 
     static void ClampOverrides(ManiaHumanOverrides human)

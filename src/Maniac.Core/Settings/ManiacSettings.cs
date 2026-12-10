@@ -22,6 +22,50 @@ public sealed class GeneralSettings
 public sealed class OsuSettings
 {
     public bool Enabled { get; set; } = true;
+    public double Skill { get; set; } = 63;
+    public bool ShowAdvanced { get; set; }
+    public bool HumanizeCursor { get; set; } = true;
+    public OsuHumanOverrides Human { get; set; } = new();
+}
+
+public sealed class OsuHumanOverrides
+{
+    public double? TimingSigmaMs { get; set; }
+    public double? ButtonSigmaMs { get; set; }
+    public double? TimingCorrelation { get; set; }
+    public double? GlobalTimingOffsetMs { get; set; }
+    public double? AimSigmaPx { get; set; }
+    public double? CursorArc { get; set; }
+    public double? OvershootPx { get; set; }
+    public double? SpinnerRpm { get; set; }
+    public double? DensitySensitivity { get; set; }
+    public double? DensityThresholdNps { get; set; }
+    public double? DensityWindowMs { get; set; }
+    public double? MissChanceAt8Nps { get; set; }
+    public double? MissBurstDurationMs { get; set; }
+    public double? MissBurstMultiplier { get; set; }
+    public double? TapDurationMs { get; set; }
+    public double? HoldReleaseOffsetMs { get; set; }
+
+    public void Clear()
+    {
+        TimingSigmaMs = null;
+        ButtonSigmaMs = null;
+        TimingCorrelation = null;
+        GlobalTimingOffsetMs = null;
+        AimSigmaPx = null;
+        CursorArc = null;
+        OvershootPx = null;
+        SpinnerRpm = null;
+        DensitySensitivity = null;
+        DensityThresholdNps = null;
+        DensityWindowMs = null;
+        MissChanceAt8Nps = null;
+        MissBurstDurationMs = null;
+        MissBurstMultiplier = null;
+        TapDurationMs = null;
+        HoldReleaseOffsetMs = null;
+    }
 }
 
 public sealed class ManiaSettings
