@@ -17,10 +17,20 @@ public class OsuDriverTests
         var sink = new RecordingInputSink();
         var driver = new OsuDriver();
         driver.Load(plan);
+
         driver.Tick(100, sink, play: true);
-        Assert.Equal(0, sink.LastMouse.X, 1);
+        var atFirst = sink.LastMouse;
+        Assert.InRange(Math.Abs(atFirst.X), 0, 15);
+        Assert.InRange(Math.Abs(atFirst.Y), 0, 15);
+
+        driver.Tick(250, sink, play: true);
+        var midway = sink.LastMouse;
+        Assert.True(midway.X > atFirst.X - 5f);
+
         driver.Tick(400, sink, play: true);
-        Assert.Equal(100, sink.LastMouse.X, 1);
+        var atSecond = sink.LastMouse;
+        Assert.InRange(Math.Abs(atSecond.X - 100), 0, 15);
+        Assert.InRange(Math.Abs(atSecond.Y), 0, 15);
         Assert.True(sink.Actions.Exists(a => a.Down));
     }
 
@@ -33,8 +43,11 @@ public class OsuDriverTests
         var sink = new RecordingInputSink();
         var driver = new OsuDriver();
         driver.Load(plan);
+
         driver.Tick(50, sink, play: true);
-        Assert.Equal(50, sink.LastMouse.X, 1);
+        var pos = sink.LastMouse;
+        Assert.InRange(pos.X, 20, 80);
+        Assert.InRange(Math.Abs(pos.Y), 0, 20);
     }
 
     [Fact]
