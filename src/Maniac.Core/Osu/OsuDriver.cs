@@ -17,6 +17,7 @@ public sealed class OsuDriver
     public bool FreeCursorWhenIdle { get; set; } = true;
 
     readonly TabletSpringPhysics physics = new();
+    readonly XppenDigitizerFilter digitizerFilter = new();
 
     float cursorArc = 0.056f;
     float overshootPx = 4.1f;
@@ -55,7 +56,11 @@ public sealed class OsuDriver
             beatSensitivity: (float)p.BeatSensitivity,
             penMaxSpeed: (float)p.PenMaxSpeed,
             swingPace: (float)p.SwingPace,
-            postHitPause: (float)p.PostHitPause);
+            postHitPause: (float)p.PostHitPause,
+            aimSigmaPx: aimSigmaPx,
+            overshootPx: overshootPx);
+
+        digitizerFilter.ConfigureFromSkill(physics.SkillFactor);
     }
 
     public void Load(OsuPlayPlan playPlan)
@@ -78,6 +83,7 @@ public sealed class OsuDriver
         hasIdleAnchor = false;
         anchorLocked = false;
         physics.Reset();
+        digitizerFilter.Reset();
     }
 
     public void Unload(IInputSink sink)
@@ -96,6 +102,7 @@ public sealed class OsuDriver
         hasIdleAnchor = false;
         anchorLocked = false;
         physics.Reset();
+        digitizerFilter.Reset();
     }
 
     static bool[] BuildPlannedMissMap(OsuPlayPlan playPlan)
@@ -153,6 +160,7 @@ public sealed class OsuDriver
         {
             playing = false;
             anchorLocked = false;
+            digitizerFilter.Reset();
             ReleaseButtons(sink);
             CaptureLiveMouse(sink, time);
             if (hasIdleAnchor)
@@ -168,6 +176,11 @@ public sealed class OsuDriver
         applied = noteCursor;
         if (TryGetPosition(current, time, deltaMs, sink, out Vec2 pos))
         {
+            if (HumanizeCursor)
+                pos = digitizerFilter.Step(pos, deltaMs);
+            else
+                digitizerFilter.Reset();
+
             if (!anchorLocked)
             {
                 hasIdleAnchor = false;
@@ -177,6 +190,11 @@ public sealed class OsuDriver
             lastY = pos.Y;
             sink.MoveMouse(pos.X, pos.Y);
         }
+        else
+        {
+            digitizerFilter.Reset();
+        }
+
         AdvanceButtons(current, time, sink);
     }
 
@@ -201,6 +219,11 @@ public sealed class OsuDriver
 
         if (TryGetPosition(current, time, 0.0, sink, out Vec2 pos))
         {
+            if (HumanizeCursor)
+                pos = digitizerFilter.Snap(pos);
+            else
+                digitizerFilter.Reset();
+
             if (!anchorLocked)
             {
                 hasIdleAnchor = false;
@@ -247,6 +270,7 @@ public sealed class OsuDriver
         lastingIndex = -1;
         anchorLocked = false;
         physics.Reset();
+        digitizerFilter.Reset();
         if (clearIdleAnchor)
         {
             hasIdleAnchor = false;
@@ -355,7 +379,7 @@ public sealed class OsuDriver
 
                 if (lasting.Kind == OsuNoteKind.Slider)
                 {
-                    pos = physics.StepSlider(current, lastingIndex, time, deltaMs, cursorArc, aimSigmaPx);
+                    pos = physics.StepSlider(current, lastingIndex, time, deltaMs, cursorArc, aimSigmaPx, overshootPx);
                     return true;
                 }
 

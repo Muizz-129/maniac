@@ -18,12 +18,18 @@ public sealed class HumanHandBiomechanics
 {
     float strain;
     float panic;
+    float skillFactor = 0.57f;
     int lastEvaluatedNote = -1;
     Vec2 activeMissSlip = new Vec2(0, 0);
     Vec2 panicJerkImpulse = new Vec2(0, 0);
 
     public float Strain => strain;
     public float Panic => panic;
+
+    public void ConfigureFromSkill(float skill)
+    {
+        skillFactor = Math.Clamp(skill, 0f, 1f);
+    }
 
     public void Reset()
     {
@@ -191,9 +197,10 @@ public sealed class HumanHandBiomechanics
 
         if (prevWasMissed)
         {
-            panic = 1.0f;
+            float panicScale = 1f - 0.72f * skillFactor;
+            panic = Math.Clamp(panicScale, 0.15f, 1.0f);
             float angle = r1 * MathF.Tau;
-            float jerkMag = Math.Clamp(8.0f + aimSigmaPx * 1.4f, 8.0f, 20.0f) * (0.7f + 0.6f * r2);
+            float jerkMag = Math.Clamp(8.0f + aimSigmaPx * 1.4f, 8.0f, 20.0f) * (0.7f + 0.6f * r2) * panicScale;
             panicJerkImpulse = new Vec2(MathF.Cos(angle) * jerkMag, MathF.Sin(angle) * jerkMag);
         }
 

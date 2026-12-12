@@ -14,27 +14,38 @@ public static class OsuHumanProfile
     {
         double t = SkillT(skill);
         double clampedSkill = Math.Clamp(skill, OsuHumanLimits.SkillMin, OsuHumanLimits.SkillMax);
+
+        // Lengkung pecutan khas untuk Skill tinggi (65 -> 100) tanpa mengubah rasa Skill rendah/sederhana
+        double highSkill = Math.Clamp((clampedSkill - 65.0) / 35.0, 0.0, 1.0);
+        double eliteCurve = highSkill * highSkill;
+
+        double baseAimSigma = 4.5 * Math.Pow(2.2, t);
+        double tunedAimSigma = baseAimSigma * (1.0 - 0.52 * eliteCurve);
+
+        double baseMissRate = 0.0012 * Math.Pow(0.018 / 0.0012, t);
+        double tunedMissRate = baseMissRate * Math.Pow(1.0 - highSkill, 2.2);
+
         return new OsuHumanParams(
-            Sigma0: 11.5 * Math.Pow(1.75, t),
-            AimSigma0: 4.5 * Math.Pow(2.2, t),
-            CursorArc: Math.Clamp(0.052 + 0.022 * t, OsuHumanLimits.CursorArcMin, OsuHumanLimits.CursorArcMax),
-            Overshoot: Math.Clamp(3.6 + 2.4 * t, OsuHumanLimits.OvershootMin, OsuHumanLimits.OvershootMax),
+            Sigma0: (11.5 * Math.Pow(1.75, t)) * (1.0 - 0.35 * eliteCurve),
+            AimSigma0: tunedAimSigma,
+            CursorArc: Math.Clamp((0.052 + 0.022 * t) * (1.0 - 0.25 * eliteCurve), OsuHumanLimits.CursorArcMin, OsuHumanLimits.CursorArcMax),
+            Overshoot: Math.Clamp((3.6 + 2.4 * t) * (1.0 - 0.35 * eliteCurve), OsuHumanLimits.OvershootMin, OsuHumanLimits.OvershootMax),
             SpinnerRpm: Math.Clamp(260.0 + 1.5 * clampedSkill, OsuHumanLimits.SpinnerRpmMin, OsuHumanLimits.SpinnerRpmMax),
-            MissRate: 0.0012 * Math.Pow(0.018 / 0.0012, t),
-            ButtonBiasSigma: 3.8 * Math.Pow(2.2, t),
-            HoldTailBias: -5.0 - 8.0 * t,
+            MissRate: tunedMissRate,
+            ButtonBiasSigma: (3.8 * Math.Pow(2.2, t)) * (1.0 - 0.35 * eliteCurve),
+            HoldTailBias: (-5.0 - 8.0 * t) * (1.0 - 0.30 * eliteCurve),
             Phi: Math.Clamp(0.58 - 0.14 * t, OsuHumanLimits.CorrelationMin, OsuHumanLimits.CorrelationMax),
-            PressureK: OsuHumanParams.BasePressureK,
+            PressureK: OsuHumanParams.BasePressureK * (1.0 - 0.35 * eliteCurve),
             TapLength: Math.Clamp(82.0 + 14.0 * t, OsuHumanLimits.TapDurationMin, OsuHumanLimits.TapDurationMax),
             EarlyLate: 0,
             DensityWindowMs: OsuHumanParams.DefaultDensityWindowMs,
             DensityThresholdNps: OsuHumanParams.DefaultIdleNps,
-            MissBurstDurationMs: OsuHumanParams.DefaultMissBurstDurationMs,
-            MissBurstMultiplier: OsuHumanParams.DefaultMissBurstMultiplier,
+            MissBurstDurationMs: OsuHumanParams.DefaultMissBurstDurationMs * (1.0 - 0.50 * highSkill),
+            MissBurstMultiplier: Math.Max(1.0, OsuHumanParams.DefaultMissBurstMultiplier * (1.0 - 0.55 * highSkill)),
             BeatSensitivity: 1.0,
-            PenMaxSpeed: Math.Clamp(3.22 - 0.30 * t, OsuHumanLimits.PenMaxSpeedMin, OsuHumanLimits.PenMaxSpeedMax),
-            SwingPace: Math.Clamp(0.97 + 0.12 * t, OsuHumanLimits.SwingPaceMin, OsuHumanLimits.SwingPaceMax),
-            PostHitPause: Math.Clamp(0.95 + 0.20 * t, OsuHumanLimits.PostHitPauseMin, OsuHumanLimits.PostHitPauseMax));
+            PenMaxSpeed: Math.Clamp(3.22 - 0.30 * t + 0.78 * eliteCurve, OsuHumanLimits.PenMaxSpeedMin, OsuHumanLimits.PenMaxSpeedMax),
+            SwingPace: Math.Clamp(0.97 + 0.12 * t - 0.16 * eliteCurve, OsuHumanLimits.SwingPaceMin, OsuHumanLimits.SwingPaceMax),
+            PostHitPause: Math.Clamp((0.95 + 0.20 * t) * (1.0 - 0.65 * eliteCurve), OsuHumanLimits.PostHitPauseMin, OsuHumanLimits.PostHitPauseMax));
     }
 
     public static OsuHumanParams Resolve(OsuSettings settings)

@@ -88,9 +88,6 @@ public static class XppenTabletKinematics
         float cutBlend = Math.Clamp(0.32f + cursorArc * 1.6f, 0.28f, 0.52f);
         Vec2 guide = Vec2.Lerp(trackedPos, localChord, cutBlend);
 
-        Vec2 cornerOvershoot = ComputeSliderCornerOvershoot(plan, in note, trackedProgress, pxPerMs, overshootPx);
-        guide += cornerOvershoot;
-
         float driftAngle = rPhase * MathF.Tau + MathF.Sin((float)(time * 0.0029) + noteIndex) * 1.15f;
         float driftMag = Math.Clamp(4.5f + aimSigmaPx * 1.15f, 4.0f, 13.5f)
                          * (0.55f + 0.45f * MathF.Cos((float)(time * 0.0037) + rLag * 5f))
@@ -125,19 +122,30 @@ public static class XppenTabletKinematics
         return exactPos + ClampOffset(deltaFromBall, 33f);
     }
 
-    static Vec2 ComputeSliderCornerOvershoot(
+    public static Vec2 ComputeSliderCornerImpulse(
         OsuPlayPlan plan,
-        in OsuNote note,
-        double progress,
-        float pxPerMs,
+        int noteIndex,
+        double time,
         float overshootPx)
     {
-        if (overshootPx <= 0.05f || pxPerMs <= 0.08f)
+        var notes = plan.Notes;
+        if (noteIndex < 0 || noteIndex >= notes.Length)
             return new Vec2(0, 0);
 
-        double p0 = Math.Max(0.0, progress - 0.065);
+        ref readonly var note = ref notes[noteIndex];
+        if (note.PathLength <= 1 || note.End <= note.Start || overshootPx <= 0.05f)
+            return new Vec2(0, 0);
+
+        double sliderDur = note.End - note.Start;
+        double progress = Math.Clamp((time - note.Start) / sliderDur, 0.0, 1.0);
+        float pathLenPx = EstimateSliderLength(plan, in note);
+        float pxPerMs = pathLenPx / (float)Math.Max(1.0, sliderDur);
+        if (pxPerMs <= 0.14f)
+            return new Vec2(0, 0);
+
+        double p0 = Math.Max(0.0, progress - 0.055);
         double p1 = progress;
-        double p2 = Math.Min(1.0, progress + 0.065);
+        double p2 = Math.Min(1.0, progress + 0.055);
         if (p1 - p0 < 0.01 || p2 - p1 < 0.01)
             return new Vec2(0, 0);
 
@@ -157,13 +165,13 @@ public static class XppenTabletKinematics
 
         float dot = (inX * outX + inY * outY) / (inLen * outLen);
         float turnSharpness = Math.Clamp((1f - dot) * 0.5f, 0f, 1f);
-        if (turnSharpness < 0.08f)
+        if (turnSharpness < 0.14f)
             return new Vec2(0, 0);
 
-        float speedScale = Math.Clamp(pxPerMs / 0.85f, 0.35f, 1.45f);
-        float mag = Math.Min(18f, turnSharpness * overshootPx * 2.4f * speedScale);
+        float speedScale = Math.Clamp(pxPerMs / 0.85f, 0.35f, 1.55f);
+        float kickSpeed = Math.Min(0.85f, turnSharpness * (overshootPx / 4.1f) * 0.42f * speedScale);
 
-        return new Vec2((inX / inLen) * mag, (inY / inLen) * mag);
+        return new Vec2((inX / inLen) * kickSpeed, (inY / inLen) * kickSpeed);
     }
 
     static float EstimateSliderLength(OsuPlayPlan plan, in OsuNote note)

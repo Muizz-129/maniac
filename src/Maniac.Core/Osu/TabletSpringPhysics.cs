@@ -8,6 +8,7 @@ public sealed class TabletSpringPhysics
     const float MaxFrameDtMs = 65.0f;
 
     readonly HumanHandBiomechanics biomechanics = new();
+    readonly TabletNibAndWristMechanics nibMechanics = new();
 
     Vec2 position = Vec2.PlayfieldCentre;
     Vec2 velocity = new Vec2(0, 0);
@@ -19,17 +20,33 @@ public sealed class TabletSpringPhysics
     float penMaxSpeed = 3.15f;
     float swingPace = 1.0f;
     float postHitPause = 1.0f;
+    float skillFactor = 0.57f;
 
     public Vec2 Position => position;
     public Vec2 Velocity => velocity;
     public bool IsInitialized => initialized;
+    public float SkillFactor => skillFactor;
 
-    public void Configure(float beatSensitivity, float penMaxSpeed, float swingPace, float postHitPause)
+    public void Configure(
+        float beatSensitivity,
+        float penMaxSpeed,
+        float swingPace,
+        float postHitPause,
+        float aimSigmaPx = 5.3f,
+        float overshootPx = 4.1f)
     {
         this.beatSensitivity = Math.Clamp(beatSensitivity, 0f, 2.0f);
         this.penMaxSpeed = Math.Clamp(penMaxSpeed, 2.0f, 4.2f);
         this.swingPace = Math.Clamp(swingPace, 0.65f, 1.45f);
         this.postHitPause = Math.Clamp(postHitPause, 0f, 1.80f);
+
+        float speedNorm = Math.Clamp((this.penMaxSpeed - 2.15f) / 1.75f, 0f, 1f);
+        float aimNorm = Math.Clamp((9.2f - aimSigmaPx) / 6.8f, 0f, 1f);
+        float paceNorm = Math.Clamp((1.30f - this.swingPace) / 0.55f, 0f, 1f);
+        skillFactor = Math.Clamp(0.45f * speedNorm + 0.35f * aimNorm + 0.20f * paceNorm, 0f, 1f);
+
+        nibMechanics.ConfigureFromSkill(skillFactor);
+        biomechanics.ConfigureFromSkill(skillFactor);
     }
 
     public void Reset()
@@ -40,6 +57,7 @@ public sealed class TabletSpringPhysics
         lastBeatSeed = -1;
         initialized = false;
         biomechanics.Reset();
+        nibMechanics.Reset();
     }
 
     public void SyncFromExternal(Vec2 externalPos, Vec2 externalVel)
@@ -168,7 +186,8 @@ public sealed class TabletSpringPhysics
         float tempoMoveScale = Math.Clamp(1f - 0.16f * tempoBias, 0.65f, 1.45f);
         float baseComfortMs = (88f + 8.8f * MathF.Sqrt(segDist)) * speedVar * tempoMoveScale * swingPace * bio.MoveDurationMultiplier;
         float comfortMoveMs = baseComfortMs * (1f - bio.FlowFactor) + availableMoveMs * bio.FlowFactor;
-        float moveDurationMs = Math.Min(comfortMoveMs, availableMoveMs * (0.91f + 0.07f * bio.FlowFactor));
+        float arrivalReserve = 0.91f - 0.06f * skillFactor + 0.07f * bio.FlowFactor;
+        float moveDurationMs = Math.Min(comfortMoveMs, availableMoveMs * Math.Clamp(arrivalReserve, 0.82f, 0.98f));
 
         float activeElapsed = elapsed - postHitDelayMs;
         float moveProgress = Math.Clamp(activeElapsed / Math.Max(1f, moveDurationMs), 0f, 1f);
@@ -202,10 +221,13 @@ public sealed class TabletSpringPhysics
             float endTighten = moveRem < 34f ? Math.Clamp((34f - moveRem) / 34f, 0f, 1f) : 0f;
             tau = baseTau * (1f - 0.18f * endTighten);
 
-            if (rem < 24f)
+            float tightenWindowMs = 24f + 22f * skillFactor;
+            if (rem < tightenWindowMs)
             {
-                float remFrac = Math.Clamp((24f - rem) / 24f, 0f, 1f);
-                tau = Math.Min(tau, 19.5f - 5.0f * remFrac);
+                float remFrac = Math.Clamp((tightenWindowMs - rem) / tightenWindowMs, 0f, 1f);
+                float minEndTau = 14.5f - 4.5f * skillFactor;
+                tau = Math.Min(tau, (19.5f - 3.5f * skillFactor) - 5.0f * remFrac);
+                tau = Math.Max(tau, minEndTau);
             }
 
             float jumpWeight = Math.Clamp((moveDurationMs - 85f) / 75f, 0f, 1f);
@@ -238,16 +260,33 @@ public sealed class TabletSpringPhysics
 
         int steps = Math.Max(1, (int)MathF.Ceiling(dtTotal / MaxSubStepMs));
         float h = dtTotal / steps;
+        bool allowStaticStick = inSettledHold && !hasFreehandMomentum;
 
         for (int s = 0; s < steps; s++)
         {
             float errX = aimTarget.X - position.X;
             float errY = aimTarget.Y - position.Y;
 
-            float ax = k * errX - c * velocity.X + wristForce.X;
-            float ay = k * errY - c * velocity.Y + wristForce.Y;
+            Vec2 springAccel = nibMechanics.ComputeAnisotropicSpringAccel(
+                k,
+                c,
+                errX,
+                errY,
+                velocity.X,
+                velocity.Y,
+                segDist);
 
-            velocity = new Vec2(velocity.X + ax * h, velocity.Y + ay * h);
+            Vec2 totalAccel = new Vec2(
+                springAccel.X + wristForce.X,
+                springAccel.Y + wristForce.Y);
+
+            velocity = nibMechanics.ApplyNibStickSlip(
+                velocity,
+                totalAccel,
+                h,
+                allowStaticStick,
+                frictionScale: 1.0f);
+
             velocity = ClampSpeed(velocity, maxSpeed);
             position = new Vec2(position.X + velocity.X * h, position.Y + velocity.Y * h);
         }
@@ -261,12 +300,13 @@ public sealed class TabletSpringPhysics
     }
 
     public Vec2 StepSlider(
-        OsuPlayPlan plan,
-        int noteIndex,
-        double time,
-        double deltaMs,
-        float cursorArc,
-        float aimSigmaPx)
+            OsuPlayPlan plan,
+            int noteIndex,
+            double time,
+            double deltaMs,
+            float cursorArc,
+            float aimSigmaPx,
+            float overshootPx = 4.1f)
     {
         ref readonly var note = ref plan.Notes[noteIndex];
         float effectiveArc = cursorArc * (1f - 0.35f * biomechanics.Strain);
@@ -275,7 +315,8 @@ public sealed class TabletSpringPhysics
             noteIndex,
             time,
             effectiveArc,
-            aimSigmaPx);
+            aimSigmaPx,
+            overshootPx);
 
         if (!initialized)
         {
@@ -289,6 +330,12 @@ public sealed class TabletSpringPhysics
             return position + XppenTabletKinematics.HoverJitter(time, noteIndex, aimSigmaPx);
 
         biomechanics.DecayIdle(dtTotal * 0.45f);
+
+        // Suntik momentum bucu tajam terus ke halaju spring
+        Vec2 rawCornerKick = XppenTabletKinematics.ComputeSliderCornerImpulse(plan, noteIndex, time, overshootPx);
+        Vec2 cornerKick = nibMechanics.ConsumeCornerVelocityKick(rawCornerKick, dtTotal);
+        if (cornerKick.X != 0f || cornerKick.Y != 0f)
+            velocity = ClampSpeed(new Vec2(velocity.X + cornerKick.X, velocity.Y + cornerKick.Y), penMaxSpeed * 1.15f);
 
         float sliderTau = Math.Clamp(21.5f * swingPace, 16.0f, 29.0f);
         float omega = 1f / sliderTau;
@@ -304,10 +351,22 @@ public sealed class TabletSpringPhysics
             float errX = guideTarget.X - position.X;
             float errY = guideTarget.Y - position.Y;
 
-            float ax = k * errX - c * velocity.X;
-            float ay = k * errY - c * velocity.Y;
+            Vec2 springAccel = nibMechanics.ComputeAnisotropicSpringAccel(
+                k,
+                c,
+                errX,
+                errY,
+                velocity.X,
+                velocity.Y,
+                segDist: 60f);
 
-            velocity = new Vec2(velocity.X + ax * h, velocity.Y + ay * h);
+            velocity = nibMechanics.ApplyNibStickSlip(
+                velocity,
+                springAccel,
+                h,
+                allowStaticStick: false,
+                frictionScale: 0.55f);
+
             velocity = ClampSpeed(velocity, penMaxSpeed);
             position = new Vec2(position.X + velocity.X * h, position.Y + velocity.Y * h);
         }
