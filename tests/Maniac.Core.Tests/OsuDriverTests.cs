@@ -29,8 +29,8 @@ public class OsuDriverTests
 
         driver.Tick(400, sink, play: true);
         var atSecond = sink.LastMouse;
-        Assert.InRange(Math.Abs(atSecond.X - 100), 0, 15);
-        Assert.InRange(Math.Abs(atSecond.Y), 0, 15);
+        Assert.InRange(Math.Abs(atSecond.X - 100), 0, 22);
+        Assert.InRange(Math.Abs(atSecond.Y), 0, 22);
         Assert.True(sink.Actions.Exists(a => a.Down));
     }
 

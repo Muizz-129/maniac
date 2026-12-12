@@ -4,7 +4,7 @@ namespace Maniac.Core.Osu;
 
 public sealed class XppenDigitizerFilter
 {
-    double reportIntervalMs = 5.0; // lalai ~200 Hz
+    double reportIntervalMs = 5.0; // default ~200 Hz
     float emaAlpha = 0.80f;
     double accumulatedMs;
     Vec2 latchedRawPos = Vec2.PlayfieldCentre;
@@ -14,7 +14,7 @@ public sealed class XppenDigitizerFilter
     public void ConfigureFromSkill(float skillFactor)
     {
         float s = Math.Clamp(skillFactor, 0f, 1f);
-        // Skill rendah: ~133 Hz - 185 Hz | Skill tinggi: ~220 Hz - 266 Hz
+        // low skill: ~133 Hz - 185 Hz | high skill: ~220 Hz - 266 Hz
         float hz = 135f + 131f * s;
         reportIntervalMs = 1000.0 / hz;
         emaAlpha = 0.72f + 0.16f * s;
@@ -45,11 +45,13 @@ public sealed class XppenDigitizerFilter
 
         if (accumulatedMs >= reportIntervalMs)
         {
-            bool largeStep = accumulatedMs >= reportIntervalMs * 2.0;
-            accumulatedMs = largeStep ? 0.0 : (accumulatedMs - reportIntervalMs);
+            int packets = Math.Max(1, (int)(accumulatedMs / reportIntervalMs));
+            accumulatedMs = packets > 1 ? 0.0 : (accumulatedMs - reportIntervalMs);
             latchedRawPos = rawPos;
 
-            float alpha = largeStep ? Math.Max(emaAlpha, 0.94f) : emaAlpha;
+            float alpha = packets > 1
+                ? 1f - MathF.Pow(1f - emaAlpha, packets)
+                : emaAlpha;
             filteredPos = Vec2.Lerp(filteredPos, latchedRawPos, alpha);
         }
 
