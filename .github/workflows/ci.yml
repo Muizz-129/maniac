@@ -10,6 +10,11 @@ on:
       build_expiry:
         description: "Optional demo build expiry, UTC ISO-8601 (e.g. 2026-10-15 or 2026-10-15T00:00:00Z). Empty = no expiry."
         required: false
+      include_stable:
+        description: "Build osu!stable (currently under maintenance)"
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   test-core:
@@ -33,9 +38,6 @@ jobs:
           - os: ubuntu-latest
             nupkg_rid: linux-x64
             pack_rids: linux-x64
-          - os: macos-latest
-            nupkg_rid: osx-arm64
-            pack_rids: osx-arm64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -61,8 +63,6 @@ jobs:
           path: ${{ runner.temp }}/osu-cache
           key: osulazer-nupkg-${{ matrix.nupkg_rid }}-${{ steps.osu.outputs.tag }}
 
-      # Velopack installers need a real desktop install. GitHub-hosted runners
-      # don't provide that, so unpack the platform nupkg instead.
       - name: Extract osu!lazer
         run: ./.github/scripts/fetch-osu.ps1
 
@@ -96,17 +96,8 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      - name: Upload macOS
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: maniac-osx-arm64
-          path: ${{ steps.pack.outputs.artifact }}
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
-
   build-stable:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.include_stable == 'true'
     runs-on: windows-latest
     env:
       MANIAC_BUILD_EXPIRY: ${{ github.event.inputs.build_expiry }}
@@ -130,7 +121,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [test-core, build-lazer, build-stable]
+    needs: [test-core, build-lazer]
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
