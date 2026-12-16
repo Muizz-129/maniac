@@ -10,11 +10,6 @@ on:
       build_expiry:
         description: "Optional demo build expiry, UTC ISO-8601 (e.g. 2026-10-15 or 2026-10-15T00:00:00Z). Empty = no expiry."
         required: false
-      include_stable:
-        description: "Build osu!stable (currently under maintenance)"
-        type: boolean
-        required: false
-        default: false
 
 jobs:
   test-core:
@@ -112,7 +107,6 @@ jobs:
           retention-days: 7
 
   build-stable:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.include_stable == 'true'
     runs-on: windows-latest
     env:
       MANIAC_BUILD_EXPIRY: ${{ github.event.inputs.build_expiry }}
@@ -136,7 +130,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [test-core, build-lazer]
+    needs: [test-core, build-lazer, build-stable]
     if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
