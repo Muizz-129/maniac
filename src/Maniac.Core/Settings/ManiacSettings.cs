@@ -28,6 +28,7 @@ public sealed class OsuSettings
     public bool ShowPhysics { get; set; }
     public bool HumanizeCursor { get; set; } = true;
     public bool DanserMode { get; set; }
+    public bool RelaxMode { get; set; }
     public OsuHumanOverrides Human { get; set; } = new();
 }
 

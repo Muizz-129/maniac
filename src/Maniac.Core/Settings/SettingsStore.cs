@@ -191,7 +191,13 @@ public sealed class SettingsStore
         if (string.IsNullOrWhiteSpace(settings.DanserHotkey))
             settings.DanserHotkey = "F2";
 
-        if (settings.Osu.DanserMode)
+        if (settings.Osu.RelaxMode)
+        {
+            settings.Osu.DanserMode = false;
+            settings.Osu.HumanizeCursor = false;
+            settings.Osu.ShowPhysics = false;
+        }
+        else if (settings.Osu.DanserMode)
         {
             settings.Osu.HumanizeCursor = false;
             settings.Osu.ShowPhysics = false;

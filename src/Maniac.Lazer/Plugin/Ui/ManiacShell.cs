@@ -49,6 +49,7 @@ public partial class ManiacShell : CompositeDrawable
     readonly ToggleRow osuRow;
     readonly ToggleRow osuHumanizeCursorRow;
     readonly ToggleRow osuDanserRow;
+    readonly ToggleRow osuRelaxRow;
     readonly DisclosureRow osuAdvancedRow;
     readonly SliderRow osuSkill;
     readonly Container osuAdvanced;
@@ -125,11 +126,14 @@ public partial class ManiacShell : CompositeDrawable
             {
                 s.Osu.HumanizeCursor = v;
                 if (v)
+                {
                     s.Osu.DanserMode = false;
+                    s.Osu.RelaxMode = false;
+                }
             });
             if (v)
                 ShowModeNotification(false);
-        }, "Human tablet physics with Bezier arcs, overshoot, and biomechanics. Turning ON disables Danser mode.");
+        }, "Human tablet physics with Bezier arcs, overshoot, and biomechanics. Turning ON disables Danser and Relax modes.");
         osuDanserRow = new ToggleRow("Danser mode", store.Current.Osu.DanserMode, v =>
         {
             store.Update(s =>
@@ -137,10 +141,28 @@ public partial class ManiacShell : CompositeDrawable
                 s.Osu.DanserMode = v;
                 s.Osu.HumanizeCursor = !v;
                 if (v)
+                {
+                    s.Osu.RelaxMode = false;
                     s.Osu.ShowPhysics = false;
+                }
             });
             ShowModeNotification(v);
         }, "Choreographed danser cursor movement. Automatically disables human tablet physics while active.");
+        osuRelaxRow = new ToggleRow("Relax mode", store.Current.Osu.RelaxMode, v =>
+        {
+            store.Update(s =>
+            {
+                s.Osu.RelaxMode = v;
+                if (v)
+                {
+                    s.Osu.DanserMode = false;
+                    s.Osu.HumanizeCursor = false;
+                    s.Osu.ShowPhysics = false;
+                }
+            });
+            if (v)
+                ShowRelaxNotification();
+        }, "Auto-taps circles, sliders, and spinners while you aim. Disables cursor movement and Physics.");
         osuSkill = new SliderRow(
             "Skill",
             OsuHumanLimits.SkillMin,
@@ -259,6 +281,7 @@ public partial class ManiacShell : CompositeDrawable
                 osuRow,
                 osuDanserRow,
                 osuHumanizeCursorRow,
+                osuRelaxRow,
                 osuSkill,
                 AdvancedInset(osuAdvancedRow, osuAdvanced),
                 osuPhysicsInset),
@@ -389,11 +412,12 @@ public partial class ManiacShell : CompositeDrawable
 
         ApplyVisible(store.Current.General.OverlayVisible);
         ApplyExpanded(store.Current.General.PanelExpanded);
+        bool cursorLocked = store.Current.Osu.DanserMode || store.Current.Osu.RelaxMode;
         lastOsuAdvanced = store.Current.Osu.ShowAdvanced;
-        lastOsuPhysics = store.Current.Osu.ShowPhysics && !store.Current.Osu.DanserMode;
+        lastOsuPhysics = store.Current.Osu.ShowPhysics && !cursorLocked;
         ApplyOsuAdvanced(lastOsuAdvanced);
         ApplyOsuPhysics(lastOsuPhysics);
-        ApplyDanserVisualState(store.Current.Osu.DanserMode);
+        ApplyOsuModeVisualState(store.Current.Osu.DanserMode, store.Current.Osu.RelaxMode);
         ShowPage(GeneralPage);
     }
 
@@ -532,7 +556,10 @@ public partial class ManiacShell : CompositeDrawable
             s.Osu.DanserMode = nextDanser;
             s.Osu.HumanizeCursor = !nextDanser;
             if (nextDanser)
+            {
+                s.Osu.RelaxMode = false;
                 s.Osu.ShowPhysics = false;
+            }
         });
         ShowModeNotification(nextDanser);
     }
@@ -546,6 +573,17 @@ public partial class ManiacShell : CompositeDrawable
         modeToastText.Text = danserOn
             ? "Danser: ON  ·  Mode Danser"
             : "Danser: OFF  ·  Mode Humanize";
+
+        modeToast.ClearTransforms();
+        modeToast.FadeTo(1f, 120, Easing.OutQuint)
+                 .Delay(1800)
+                 .FadeOut(350, Easing.OutQuad);
+    }
+
+    void ShowRelaxNotification()
+    {
+        modeToastDot.Colour = new Color4(255, 179, 102, 255);
+        modeToastText.Text = "Relax: ON  ·  Mode Relax";
 
         modeToast.ClearTransforms();
         modeToast.FadeTo(1f, 120, Easing.OutQuint)
@@ -576,10 +614,21 @@ public partial class ManiacShell : CompositeDrawable
         panelToggle.Icon.Rotation = expanded ? 0 : 180;
     }
 
-    void ApplyDanserVisualState(bool danserActive)
+    void ApplyOsuModeVisualState(bool danserActive, bool relaxActive)
     {
-        osuHumanizeCursorRow.Alpha = danserActive ? 0.45f : 1f;
-        osuPhysicsInset.Alpha = danserActive ? 0.45f : 1f;
+        bool cursorLocked = danserActive || relaxActive;
+        osuDanserRow.Alpha = relaxActive ? 0.45f : 1f;
+        osuHumanizeCursorRow.Alpha = cursorLocked ? 0.45f : 1f;
+        osuPhysicsInset.Alpha = cursorLocked ? 0.45f : 1f;
+        RelaxSliderLayout.ApplyRelaxState(osuHumanSliders, relaxActive);
+    }
+
+    float AvailableScrollBudget(float reservedChrome)
+    {
+        float viewport = Parent?.DrawHeight ?? 0f;
+        if (viewport <= 0f)
+            return AdvancedMaxHeight;
+        return Math.Clamp(viewport - reservedChrome, 140f, AdvancedMaxHeight);
     }
 
     void ToggleOsuAdvanced(bool show)
@@ -606,14 +655,15 @@ public partial class ManiacShell : CompositeDrawable
             return;
         }
 
-        float maxHeight = lastOsuPhysics ? 280f : AdvancedMaxHeight;
+        float budget = AvailableScrollBudget(365f);
+        float maxHeight = lastOsuPhysics ? budget * 0.58f : budget;
         float needed = Math.Max(osuAdvancedColumn.Height, osuAdvancedColumn.DrawHeight);
         osuAdvanced.Height = Math.Clamp(needed, 1, maxHeight);
     }
 
     void ToggleOsuPhysics(bool show)
     {
-        if (settings.Current.Osu.DanserMode)
+        if (settings.Current.Osu.DanserMode || settings.Current.Osu.RelaxMode)
         {
             osuPhysicsRow.SetOpen(false);
             return;
@@ -626,7 +676,8 @@ public partial class ManiacShell : CompositeDrawable
 
     void ApplyOsuPhysics(bool show)
     {
-        if (show && !settings.Current.Osu.DanserMode)
+        bool cursorLocked = settings.Current.Osu.DanserMode || settings.Current.Osu.RelaxMode;
+        if (show && !cursorLocked)
             osuPhysics.Show();
         else
             osuPhysics.Hide();
@@ -635,13 +686,15 @@ public partial class ManiacShell : CompositeDrawable
 
     void FitOsuPhysics()
     {
-        if (!lastOsuPhysics || settings.Current.Osu.DanserMode)
+        bool cursorLocked = settings.Current.Osu.DanserMode || settings.Current.Osu.RelaxMode;
+        if (!lastOsuPhysics || cursorLocked)
         {
             osuPhysics.Height = 0;
             return;
         }
 
-        float maxHeight = lastOsuAdvanced ? 240f : AdvancedMaxHeight;
+        float budget = AvailableScrollBudget(365f);
+        float maxHeight = lastOsuAdvanced ? budget * 0.42f : budget;
         float needed = Math.Max(osuPhysicsColumn.Height, osuPhysicsColumn.DrawHeight);
         osuPhysics.Height = Math.Clamp(needed, 1, maxHeight);
     }
@@ -670,8 +723,9 @@ public partial class ManiacShell : CompositeDrawable
             return;
         }
 
+        float maxHeight = AvailableScrollBudget(260f);
         float needed = Math.Max(advancedColumn.Height, advancedColumn.DrawHeight);
-        maniaAdvanced.Height = Math.Clamp(needed, 1, AdvancedMaxHeight);
+        maniaAdvanced.Height = Math.Clamp(needed, 1, maxHeight);
     }
 
     void ShowPage(int index)
@@ -710,10 +764,13 @@ public partial class ManiacShell : CompositeDrawable
             expiryDiagHint.Text = expiryHint?.Text ?? BuildExpiry.Current.Describe(DateTimeOffset.UtcNow);
 
         bool danserActive = settings.Current.Osu.DanserMode;
+        bool relaxActive = settings.Current.Osu.RelaxMode;
+        bool cursorLocked = danserActive || relaxActive;
         osuRow.SetValue(settings.Current.Osu.Enabled);
         osuDanserRow.SetValue(danserActive);
-        osuHumanizeCursorRow.SetValue(settings.Current.Osu.HumanizeCursor && !danserActive);
-        ApplyDanserVisualState(danserActive);
+        osuHumanizeCursorRow.SetValue(settings.Current.Osu.HumanizeCursor && !cursorLocked);
+        osuRelaxRow.SetValue(relaxActive);
+        ApplyOsuModeVisualState(danserActive, relaxActive);
 
         osuSkill.SetValue(settings.Current.Osu.Skill);
         osuAdvancedRow.SetOpen(settings.Current.Osu.ShowAdvanced);
@@ -723,7 +780,7 @@ public partial class ManiacShell : CompositeDrawable
             ApplyOsuAdvanced(lastOsuAdvanced);
         }
 
-        bool showPhysicsNow = settings.Current.Osu.ShowPhysics && !danserActive;
+        bool showPhysicsNow = settings.Current.Osu.ShowPhysics && !cursorLocked;
         osuPhysicsRow.SetOpen(showPhysicsNow);
         if (showPhysicsNow != lastOsuPhysics)
         {

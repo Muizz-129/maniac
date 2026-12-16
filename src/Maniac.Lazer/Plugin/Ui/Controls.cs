@@ -838,9 +838,14 @@ sealed partial class AutoSliderRow : CompositeDrawable, IHasTooltip
     bool custom;
     bool startedCustom;
     bool dragging;
+    bool enabled = true;
+
+    public bool IsEnabled => enabled;
 
     public LocalisableString TooltipText =>
-        custom ? $"{tooltip} Click Custom to follow skill again." : tooltip;
+        !enabled
+            ? $"{tooltip} Disabled while Relax mode is active."
+            : custom ? $"{tooltip} Click Custom to follow skill again." : tooltip;
 
     public AutoSliderRow(
         string title,
@@ -957,6 +962,16 @@ sealed partial class AutoSliderRow : CompositeDrawable, IHasTooltip
         Refresh();
     }
 
+    public void SetEnabled(bool isEnabled)
+    {
+        if (enabled == isEnabled)
+            return;
+        enabled = isEnabled;
+        if (!enabled)
+            dragging = false;
+        Alpha = enabled ? 1f : 0.35f;
+    }
+
     public void SetValue(double next, bool isCustom)
     {
         if (dragging)
@@ -969,6 +984,8 @@ sealed partial class AutoSliderRow : CompositeDrawable, IHasTooltip
 
     void ToggleState()
     {
+        if (!enabled)
+            return;
         if (custom)
         {
             reset();
@@ -983,6 +1000,8 @@ sealed partial class AutoSliderRow : CompositeDrawable, IHasTooltip
 
     void ApplyPointer(Vector2 screen)
     {
+        if (!enabled)
+            return;
         if (!dragging)
             startedCustom = custom;
         dragging = true;
@@ -1017,7 +1036,6 @@ sealed partial class AutoSliderRow : CompositeDrawable, IHasTooltip
         fill.Width = Math.Clamp(t, 0, 1);
     }
 }
-
 sealed partial class SliderTrack : Container
 {
     public Action<Vector2>? Pointer;

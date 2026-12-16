@@ -46,10 +46,11 @@ sealed class StableGame : IDisposable
 
     public Frame ReadStatus()
     {
+        runtime.FlushCachedData();
         int audioTime = ReadAudioTime();
         int osuMode = ReadOsuMode();
         int playMode = ReadPlayMode();
-        bool paused = osuMode != StableLayout.OsuModePlay || DetectPause(audioTime);
+        bool paused = DetectPause(audioTime);
         return new Frame(audioTime, paused, osuMode, playMode, []);
     }
 

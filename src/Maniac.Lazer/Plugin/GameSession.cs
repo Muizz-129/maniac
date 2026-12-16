@@ -20,7 +20,8 @@ sealed class GameSession
     readonly ManiaDriver mania = new();
     readonly OsuDriver osu = new();
     readonly DanserDriver danser = new();
-    bool wasDanserMode;
+    readonly RelaxDriver relax = new();
+    int lastOsuMode;
     readonly PlayPlanPipeline<ManiaPlayPlan> maniaPipeline = new();
     readonly PlayPlanPipeline<OsuPlayPlan> osuPipeline = new();
 
@@ -63,6 +64,7 @@ sealed class GameSession
         mania.Unload(ActiveSink);
         osu.Unload(ActiveSink);
         danser.Unload(ActiveSink);
+        relax.Unload(ActiveSink);
         player = null;
         drawable = null;
         sink = null;
@@ -70,6 +72,7 @@ sealed class GameSession
         boundRuleset = "";
         lastScreen = null;
         inputProbed = false;
+        lastOsuMode = 0;
         maniaPipeline.Clear();
         osuPipeline.Clear();
         maniaHumanKey = null;
@@ -184,6 +187,7 @@ sealed class GameSession
         {
             osu.Unload(ActiveSink);
             danser.Unload(ActiveSink);
+            relax.Unload(ActiveSink);
             osuPipeline.Clear();
             osuHumanKey = null;
             maniaSeed = Random.Shared.Next();
@@ -224,24 +228,36 @@ sealed class GameSession
         ProbeInputOnce();
         var osuParams = OsuHumanParams.From(settings.Current.Osu);
         bool useDanser = settings.Current.Osu.DanserMode;
-        if (useDanser != wasDanserMode)
+        bool useRelax = settings.Current.Osu.RelaxMode && !useDanser;
+        int osuMode = useRelax ? 2 : useDanser ? 1 : 0;
+        if (osuMode != lastOsuMode)
         {
             sink?.ReleaseHeld();
-            wasDanserMode = useDanser;
+            lastOsuMode = osuMode;
         }
 
-        osu.HumanizeCursor = settings.Current.Osu.HumanizeCursor && !useDanser;
+        osu.HumanizeCursor = settings.Current.Osu.HumanizeCursor && !useDanser && !useRelax;
         osu.ApplyParams(osuParams);
         danser.ApplyParams(osuParams);
         RebuildOsuIfNeeded(osuParams);
 
-        if (sink != null && drawable != null && !sink.HasMouse)
+        if (!useRelax && sink != null && drawable != null && !sink.HasMouse)
             sink.BindMouse(GameBindings.InputManagerOf(drawable), drawable);
 
         bool run = play && rulesetEnabled && sink != null;
-        if (useDanser)
+        if (useRelax)
         {
             osu.Tick(Status.Time, NullInputSink.Instance, play: false);
+            danser.Tick(Status.Time, NullInputSink.Instance, play: false);
+            relax.Tick(Status.Time, ActiveSink, run);
+            Status.Bound = sink != null;
+            Status.Applied = relax.Applied;
+            Status.Total = relax.Total;
+        }
+        else if (useDanser)
+        {
+            osu.Tick(Status.Time, NullInputSink.Instance, play: false);
+            relax.Tick(Status.Time, NullInputSink.Instance, play: false);
             danser.Tick(Status.Time, ActiveSink, run);
             Status.Bound = sink != null;
             Status.Applied = danser.Applied;
@@ -250,6 +266,7 @@ sealed class GameSession
         else
         {
             danser.Tick(Status.Time, NullInputSink.Instance, play: false);
+            relax.Tick(Status.Time, NullInputSink.Instance, play: false);
             osu.Tick(Status.Time, ActiveSink, run);
             Status.Bound = sink != null;
             Status.Applied = osu.Applied;
@@ -281,6 +298,8 @@ sealed class GameSession
         osu.SnapTo(Status.Time, ActiveSink, play: false);
         danser.Load(plan);
         danser.SnapTo(Status.Time, ActiveSink, play: false);
+        relax.Load(plan);
+        relax.SnapTo(Status.Time, ActiveSink, play: false);
         osuHumanKey = key;
     }
 
@@ -349,6 +368,7 @@ sealed class GameSession
         mania.Unload(NullInputSink.Instance);
         osu.Unload(NullInputSink.Instance);
         danser.Unload(NullInputSink.Instance);
+        relax.Unload(NullInputSink.Instance);
         player = null;
         drawable = null;
         sink = null;
@@ -356,6 +376,7 @@ sealed class GameSession
         boundRuleset = "";
         inputProbed = false;
         bindFailStreak = 0;
+        lastOsuMode = 0;
         maniaPipeline.Clear();
         osuPipeline.Clear();
         maniaHumanKey = null;

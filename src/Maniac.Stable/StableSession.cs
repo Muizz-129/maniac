@@ -116,8 +116,7 @@ public sealed class StableSession : IDisposable
         {
             var frame = game.ReadStatus();
             bool focused = OsuProcess.IsForeground(process);
-            bool onMap = frame.OsuMode == StableLayout.OsuModePlay
-                         && frame.PlayMode == StableLayout.PlayModeMania;
+            bool onMap = true;
 
             if (!onMap)
             {
