@@ -4,7 +4,7 @@ namespace Maniac.Core.Osu;
 
 public sealed class TabletNibAndWristMechanics
 {
-    // Sudut paksi ayunan pergelangan tangan kanan (~ -33.2 deg, selari dengan HumanHandBiomechanics)
+    // Right wrist swing axis angle (~ -33.2 deg, consistent with HumanHandBiomechanics)
     const float WristAxisRad = -0.58f;
     static readonly float CosWrist = MathF.Cos(WristAxisRad);
     static readonly float SinWrist = MathF.Sin(WristAxisRad);
@@ -31,8 +31,8 @@ public sealed class TabletNibAndWristMechanics
     }
 
     /// <summary>
-    /// Mengira pecutan spring-peredam 2x2 tak simetri (ayunan pergelangan tangan vs lenturan jari)
-    /// berserta gandingan lengkungan anatomi pergelangan tangan.
+    /// calculates the asymmetric 2x2 spring-damper acceleration (wrist swing vs finger flexion)
+    /// along with wrist anatomical curvature coupling
     /// </summary>
     public Vec2 ComputeAnisotropicSpringAccel(
         float k,
@@ -43,8 +43,8 @@ public sealed class TabletNibAndWristMechanics
         float velY,
         float segDist)
     {
-        // Skill rendah: perbezaan kekakuan pergelangan tangan & jari lebih ketara
-        // Skill tinggi: koordinasi jari-pergelangan tangan lebih seimbang dan tegang
+        // Low skill: difference between wrist and finger stiffness is more pronounced
+        // High skill: finger-wrist coordination is more balanced and taut
         float wristStiffScale = 0.93f + 0.04f * skillFactor;
         float fingerStiffScale = 1.09f - 0.05f * skillFactor;
 
@@ -66,7 +66,7 @@ public sealed class TabletNibAndWristMechanics
         float ax = (kxx * errX + kxy * errY) - (cxx * velX + cxy * velY);
         float ay = (kxy * errX + kyy * errY) - (cxy * velX + cyy * velY);
 
-        // Gandingan lengkungan semula jadi mengikut jejari pangkal pergelangan tangan
+        // Natural curvature coupling based on wrist pivot radius
         float pivotWeight = Math.Clamp((segDist - 45f) / 170f, 0f, 1f);
         if (pivotWeight > 0.01f)
         {
@@ -83,8 +83,8 @@ public sealed class TabletNibAndWristMechanics
     }
 
     /// <summary>
-    /// Mengenakan geseran statik (stick) apabila mata pen hampir pegun dan geseran kinetik (slip)
-    /// semasa pen bergerak supaya hentian terasa padat atas permukaan tablet.
+    /// Applies stick-slip friction (static when nearly still, kinetic when moving)
+    /// for a firm stop feel on the tablet surface.
     /// </summary>
     public Vec2 ApplyNibStickSlip(
         Vec2 velocity,
@@ -101,12 +101,12 @@ public sealed class TabletNibAndWristMechanics
         float speed = MathF.Sqrt(vx * vx + vy * vy);
         float driveMag = MathF.Sqrt(drivingAccel.X * drivingAccel.X + drivingAccel.Y * drivingAccel.Y);
 
-        // Ambang statik & seretan kinetik dilaras mengikut tahap Skill
+        // Static threshold & kinetic drag scaled by Skill level
         float stickSpeedThreshold = (0.034f - 0.019f * skillFactor) * frictionScale;
         float staticBreakAccel = (0.0062f - 0.0037f * skillFactor) * frictionScale;
         float kineticDecel = (0.0031f - 0.0017f * skillFactor) * frictionScale;
 
-        // Fasa 1: Geseran statik (mata pen melekat seketika bila daya spring belum cukup kuat)
+        // Phase 1: Static friction (nib sticks briefly while spring force is too weak)
         if (allowStaticStick && speed < stickSpeedThreshold && driveMag < staticBreakAccel)
         {
             float settle = Math.Clamp(1f - 0.45f * stepMs, 0f, 1f);
@@ -117,7 +117,7 @@ public sealed class TabletNibAndWristMechanics
             return new Vec2(sx, sy);
         }
 
-        // Fasa 2: Geseran kinetik melawan arah pergerakan pen
+        // Phase 2: Kinetic friction opposing pen movement direction
         if (speed > 1e-5f)
         {
             float drop = Math.Min(speed, kineticDecel * stepMs);
@@ -129,8 +129,8 @@ public sealed class TabletNibAndWristMechanics
     }
 
     /// <summary>
-    /// Menyuntik impuls halaju (velocity kick) sekali apabila pen memasuki bucu tajam slider
-    /// supaya jisim pen terlajak secara inersia dan berpatah balik secara fizik.
+    /// Applies a one-off velocity kick on sharp slider corners
+    /// so the pen mass overshoots via inertia and rebounds naturally.
     /// </summary>
     public Vec2 ConsumeCornerVelocityKick(Vec2 rawCornerImpulse, float deltaMs)
     {
@@ -143,14 +143,14 @@ public sealed class TabletNibAndWristMechanics
         Vec2 dir = new Vec2(rawCornerImpulse.X / mag, rawCornerImpulse.Y / mag);
         float alignment = dir.X * lastCornerDir.X + dir.Y * lastCornerDir.Y;
 
-        // Elak tendangan berulang pada bucu yang sama berturut-turut dalam selang masa singkat
+        // Avoid consecutive kicks on the same corner in a short span
         if (cornerCooldownMs > 0f && alignment > 0.65f)
             return new Vec2(0, 0);
 
         lastCornerDir = dir;
         cornerCooldownMs = 55f;
 
-        // Skill tinggi mampu kawal inersia bucu dengan lebih kemas
+        // Higher skill controls corner inertia more cleanly
         float skillDamp = 1.15f - 0.42f * skillFactor;
         return new Vec2(rawCornerImpulse.X * skillDamp, rawCornerImpulse.Y * skillDamp);
     }
